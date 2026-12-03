@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Coded lilies</title>
+<style>
+  body { margin: 0; background: #0b0b10; display: flex; flex-direction: column; align-items: center; font-family: sans-serif; }
+  #wrap { width: min(100vw, 480px); }
+  canvas { display: block; width: 100%; }
+  .btns { display: flex; gap: 10px; margin: 14px 0 24px; }
+  button { background: transparent; color: #fff; border: 1px solid #555; border-radius: 8px; padding: 8px 14px; font-size: 15px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c"></canvas></div>
+<div class="btns">
+  <button id="replay">Redraw</button>
+  <button id="fresh">New bouquet</button>
+</div>
+
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const W = 360, H = 540;
+let seed = 7, ops = [], idx = 0, raf = null;
+
+function size() {
+  const w = cv.parentElement.clientWidth || 360, d = window.devicePixelRatio || 1;
+  cv.width = w * d; cv.height = w * 1.5 * d; cv.style.height = (w * 1.5) + 'px';
+  ctx.setTransform(w * d / W, 0, 0, w * d / W, 0, 0);
+}
+
+function R() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+function rr(a, b) { return a + R() * (b - a); }
+function L(x1, y1, x2, y2, c, w, a) { ops.push([x1, y1, x2, y2, c, w, a == null ? 1 : a]); }
+function hsl(h, s, l) { return `hsl(${h},${s}%,${l}%)`; }
+function qpt(p0, p1, p2, t) {
+  const u = 1 - t;
+  return [u*u*p0[0] + 2*u*t*p1[0] + t*t*p2[0], u*u*p0[1] + 2*u*t*p1[1] + t*t*p2[1]];
+}
+
+function streaks() {
+  for (let i = 0; i < 320; i++) {
+    const y = rr(70, 510), x = rr(40, 290), l = rr(20, 80), sl = rr(-0.06, 0.06);
+    L(x, y, x + l, y + l * sl, '#cfd0e0', rr(0.5, 1.4), rr(0.06, 0.22));
+  }
+}
+
+function stem(a, c, b) {
+  for (let t = 0; t < 1; t += 0.008) {
+    const p = qpt(a, c, b, t), q = qpt(a, c, b, t + 0.02);
+    for (let k = 0; k < 2; k++) {
+      const j = rr(-1.5, 1.5);
+      L(p[0] + j, p[1], q[0] + j, q[1], hsl(rr(118, 138), rr(40, 55), rr(24, 38)), rr(1.5, 3));
+    }
+  }
+}
+
+function petal(cx, cy, ang, Ln, Wd, bend, kind) {
+  const ax = Math.cos(ang), ay = Math.sin(ang), px = -ay, py = ax;
+  const P = (t, s) => {
+    const w = Wd * Math.sin(Math.PI * Math.pow(Math.min(t, 1), 0.75)) * (1 - 0.25 * t);
+    const b = bend * t * t * Ln;
+    return [cx + ax * Ln * t + px * (w * s + b), cy + ay * Ln * t + py * (w * s + b)];
+  };
+
+  const n = Math.round(Ln * Wd * 0.1);
+  for (let i = 0; i < n; i++) {
+    const t = Math.pow(R(), 0.85) * 0.97, s = rr(-1, 1) * 0.95;
+    const a = P(t, s), b = P(t + 0.05, s);
+    let c;
+    if (kind === 'lily') {
+      c = (t < 0.6 && Math.abs(s) < 0.22)
+        ? hsl(rr(70, 82), rr(60, 75), rr(50, 62))
+        : hsl(rr(324, 338), rr(68, 86), 38 + Math.abs(s) * 20 + rr(-5, 5));
+    } else {
+      c = hsl(rr(82, 105), rr(45, 60), rr(38, 58));
+    }
+    L(a[0], a[1], b[0], b[1], c, rr(1.2, 2.4));
+  }
+  if (kind !== 'lily') return;
+
+  for (let i = 0; i < Ln * 0.55; i++) {
+    const t = rr(0.15, 0.8), s = rr(-0.85, 0.85);
+    if (Math.abs(s) < 0.22) continue;
+    const a = P(t, s);
+    L(a[0], a[1], a[0] + 0.3, a[1] + 0.3, hsl(rr(330, 342), 80, rr(22, 30)), rr(1.4, 3));
+  }
+
+  for (let i = 0; i < Ln * 1.1; i++) {
+    const t = rr(0.06, 0.99), sg = R() < 0.5 ? -1 : 1, a = P(t, sg);
+    const oa = Math.atan2(py * sg, px * sg) + rr(-0.6, 0.6), hl = rr(2, 6);
+    L(a[0], a[1], a[0] + Math.cos(oa) * hl, a[1] + Math.sin(oa) * hl,
+      R() < 0.5 ? '#f4ecff' : '#d8c6f2', rr(0.5, 0.9), 0.85);
+  }
+}
+
+function lily(cx, cy, r, rot) {
+  for (const i of [0, 2, 4, 1, 3, 5]) {
+    const ang = rot + i * Math.PI / 3 + rr(-0.15, 0.15), odd = i % 2;
+    petal(cx, cy, ang, r * (odd ? 0.88 : 1) * rr(0.92, 1.05), r * (odd ? 0.2 : 0.25), rr(-0.12, 0.12), 'lily');
+  }
+  for (let i = 0; i < 6; i++) {
+    const ang = rot + i * Math.PI / 3 + 0.5 + rr(-0.2, 0.2), len = r * rr(0.55, 0.72);
+    const bx = cx + Math.cos(ang) * len * 0.5 + rr(-6, 6), by = cy + Math.sin(ang) * len * 0.5 + rr(-6, 6);
+    const ex = cx + Math.cos(ang) * len, ey = cy + Math.sin(ang) * len;
+    let px = cx, py = cy;
+    for (let t = 0.05; t <= 1.001; t += 0.05) {
+      const q = qpt([cx, cy], [bx, by], [ex, ey], t);
+      L(px, py, q[0], q[1], '#bfe07a', 1.6); px = q[0]; py = q[1];
+    }
+    const pa = ang + Math.PI / 2;
+    for (let k = 0; k < 5; k++) {
+      const o = rr(-1.5, 1.5);
+      L(ex - Math.cos(pa) * 5 + o, ey - Math.sin(pa) * 5 + o, ex + Math.cos(pa) * 5 + o, ey + Math.sin(pa) * 5 + o,
+        hsl(rr(18, 28), rr(65, 80), rr(38, 50)), 2.2);
+    }
+  }
+  const pa = rot + rr(0, 6.28), len = r * 0.78;
+  const ex = cx + Math.cos(pa) * len, ey = cy + Math.sin(pa) * len;
+  L(cx, cy, ex, ey, '#a9cf5e', 2.2);
+  L(ex, ey, ex + 0.3, ey + 0.3, '#6f9e2e', 7);
+}
+
+function build() {
+  ops = [];
+  streaks();
+  const base = [200, 545];
+
+  // stems
+  stem(base, [150, 380], [115, 195]);
+  stem(base, [250, 420], [262, 305]);
+  stem(base, [170, 480], [140, 425]);
+  stem(base, [220, 320], [228, 190]);
+  stem(base, [280, 300], [292, 130]);
+  stem(base, [90, 450], [62, 330]);
+  stem(base, [260, 500], [290, 455]);
+  stem(base, [130, 300], [70, 120]);
+
+  // leaves
+  petal(195, 470, -2.45, 85, 10, 0.1, 'leaf');
+  petal(208, 440, -0.55, 75, 9, -0.1, 'leaf');
+  petal(214, 300, -0.9, 60, 8, 0.08, 'leaf');
+  petal(150, 400, -2.8, 60, 8, -0.1, 'leaf');
+  petal(250, 480, -0.3, 55, 7, 0.1, 'leaf');
+
+  // buds
+  petal(228, 192, -1.62, 100, 17, 0.04, 'bud');
+  petal(70, 122, -1.9, 80, 14, -0.05, 'bud');
+
+  // back flowers
+  lily(292, 130, 80, 0.9);
+  lily(62, 330, 75, 0.1);
+  lily(290, 455, 78, -0.4);
+
+  // front flowers
+  lily(265, 300, 105, 0.3);
+  lily(115, 190, 108, -0.2);
+  lily(140, 425, 98, 0.5);
+}
+
+function bg() { ctx.fillStyle = '#0b0b10'; ctx.fillRect(0, 0, W, H); }
+
+function draw(o) {
+  ctx.globalAlpha = o[6]; ctx.strokeStyle = o[4]; ctx.lineWidth = o[5];
+  ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.lineTo(o[2], o[3]); ctx.stroke();
+}
+
+function caption() {
+  ctx.globalAlpha = 1; ctx.textAlign = 'center'; ctx.font = '500 22px sans-serif';
+  ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.fillStyle = '#fff';
+  [['Who needs flowers?', 300], ['If you can code them!', 330]].forEach(([s, y]) => {
+    ctx.strokeText(s, W / 2, y); ctx.fillText(s, W / 2, y);
+  });
+}
+
+const SPEED = 22; // strokes per frame — lower = slower
+function frame() {
+  const n = Math.min(ops.length, idx + SPEED);
+  for (; idx < n; idx++) draw(ops[idx]);
+  if (idx < ops.length) raf = requestAnimationFrame(frame);
+  else caption();
+}
+
+function start(s) {
+  if (raf) cancelAnimationFrame(raf);
+  if (s != null) seed = s;
+  size(); ctx.lineCap = 'round';
+  build(); bg(); idx = 0; frame();
+}
+
+let cur = 7;
+start(cur);
+document.getElementById('replay').onclick = () => start(cur);
+document.getElementById('fresh').onclick = () => { cur = Math.floor(Math.random() * 100000) + 1; start(cur); };
+window.addEventListener('resize', () => start(cur));
+</script>
+</body>
+</html>
